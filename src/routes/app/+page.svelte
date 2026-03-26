@@ -102,6 +102,10 @@ Ref: reviews.customer_id > customers.id
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let showLimitPrompt = $state(false);
   let showImportPrompt = $state(false);
+  let showPushModal = $state(false);
+  let apiToken: string | null = $state(null);
+  let generatingToken = $state(false);
+  let confirmRegenerate = $state(false);
   let localProjectsToImport: { id: string; name: string; source: string }[] = [];
 
   let fileInput: HTMLInputElement;
@@ -268,6 +272,55 @@ Ref: reviews.customer_id > customers.id
     };
     reader.readAsText(file);
     (e.target as HTMLInputElement).value = '';
+  }
+
+  // --- Remote Push API token management ---
+
+  async function handleGenerateToken() {
+    generatingToken = true;
+    try {
+      const res = await fetch('?/generateToken', {
+        method: 'POST',
+        body: new FormData(),
+        headers: { 'x-sveltekit-action': 'true' },
+      });
+      const result = await res.json();
+      if (result.type === 'success' && result.data?.token) {
+        apiToken = result.data.token;
+        await invalidateAll();
+      }
+    } finally {
+      generatingToken = false;
+    }
+  }
+
+  async function handleRegenerateToken() {
+    generatingToken = true;
+    confirmRegenerate = false;
+    try {
+      const res = await fetch('?/regenerateToken', {
+        method: 'POST',
+        body: new FormData(),
+        headers: { 'x-sveltekit-action': 'true' },
+      });
+      const result = await res.json();
+      if (result.type === 'success' && result.data?.token) {
+        apiToken = result.data.token;
+        await invalidateAll();
+      }
+    } finally {
+      generatingToken = false;
+    }
+  }
+
+  function closePushModal() {
+    showPushModal = false;
+    apiToken = null;
+    confirmRegenerate = false;
+  }
+
+  async function copyToClipboard(text: string) {
+    await navigator.clipboard.writeText(text);
   }
 
   // --- Resizable split pane ---
@@ -445,6 +498,12 @@ Ref: reviews.customer_id > customers.id
           >
             Import .dbml
           </button>
+          <button
+            onclick={() => showPushModal = true}
+            class="rounded bg-[#313244] px-3 py-1 text-xs text-[#cdd6f4] hover:bg-[#45475a] transition-colors"
+          >
+            Remote Push
+          </button>
           <select
             bind:value={direction}
             onchange={() => runLayout()}
@@ -537,6 +596,109 @@ Ref: reviews.customer_id > customers.id
         >
           OK
         </button>
+      </div>
+    </div>
+  {/if}
+
+  {#if showPushModal}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="absolute inset-0 z-50 flex items-center justify-center bg-black/50" onclick={(e) => { if (e.target === e.currentTarget) closePushModal(); }}>
+      <div class="rounded-lg bg-[#181825] p-6 border border-[#313244] max-w-lg w-full mx-4">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-lg font-semibold text-[#cdd6f4]">Remote Push API</h2>
+          <button onclick={closePushModal} class="text-[#6c7086] hover:text-[#cdd6f4] transition-colors">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+
+        <p class="text-sm text-[#a6adc8] mb-4">Push DBML to your projects from external tools like Claude.</p>
+
+        {#if !($page.data.hasApiToken) && !apiToken}
+          <!-- No token yet -->
+          <button
+            onclick={handleGenerateToken}
+            disabled={generatingToken}
+            class="rounded bg-[#89b4fa] px-4 py-2 text-sm font-medium text-[#1e1e2e] hover:bg-[#74c7ec] disabled:opacity-50"
+          >
+            {generatingToken ? 'Generating...' : 'Generate Token'}
+          </button>
+        {:else}
+          <!-- Endpoint -->
+          <div class="mb-3">
+            <label class="block text-xs text-[#6c7086] mb-1">Endpoint</label>
+            <div class="flex items-center gap-2">
+              <code class="flex-1 block rounded bg-[#11111b] px-3 py-2 text-xs text-[#cdd6f4] font-mono overflow-x-auto">{window.location.origin}/api/push</code>
+              <button onclick={() => copyToClipboard(`${window.location.origin}/api/push`)} class="rounded bg-[#313244] px-2 py-2 text-xs text-[#cdd6f4] hover:bg-[#45475a] transition-colors shrink-0">Copy</button>
+            </div>
+          </div>
+
+          <!-- Token -->
+          <div class="mb-3">
+            <label class="block text-xs text-[#6c7086] mb-1">Token</label>
+            {#if apiToken}
+              <div class="flex items-center gap-2">
+                <code class="flex-1 block rounded bg-[#11111b] px-3 py-2 text-xs text-[#cdd6f4] font-mono break-all">{apiToken}</code>
+                <button onclick={() => copyToClipboard(apiToken!)} class="rounded bg-[#313244] px-2 py-2 text-xs text-[#cdd6f4] hover:bg-[#45475a] transition-colors shrink-0">Copy</button>
+              </div>
+              <p class="text-xs text-[#f38ba8] mt-1">Copy this now — it won't be shown again.</p>
+            {:else}
+              <div class="flex items-center gap-2">
+                <code class="flex-1 block rounded bg-[#11111b] px-3 py-2 text-xs text-[#6c7086] font-mono">••••••••••••••••••••••••••••••••</code>
+              </div>
+            {/if}
+          </div>
+
+          <!-- Project list -->
+          <div class="mb-3">
+            <label class="block text-xs text-[#6c7086] mb-1">Your Projects</label>
+            <div class="rounded bg-[#11111b] px-3 py-2 text-xs text-[#cdd6f4] font-mono max-h-24 overflow-y-auto">
+              {#each projects as project}
+                <div class="flex justify-between py-0.5">
+                  <span class="text-[#a6adc8]">{project.name}</span>
+                  <button onclick={() => copyToClipboard(project.id)} class="text-[#6c7086] hover:text-[#cdd6f4] transition-colors">{project.id}</button>
+                </div>
+              {/each}
+            </div>
+          </div>
+
+          <!-- Example curl -->
+          <div class="mb-4">
+            <label class="block text-xs text-[#6c7086] mb-1">Example Request</label>
+            <pre class="rounded bg-[#11111b] px-3 py-2 text-xs text-[#cdd6f4] font-mono overflow-x-auto whitespace-pre-wrap">curl -X POST {window.location.origin}/api/push \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{JSON.stringify({ source: "Table users { id integer [pk] }" }, null, 2)}'</pre>
+          </div>
+
+          <!-- Regenerate -->
+          {#if !confirmRegenerate}
+            <button
+              onclick={() => confirmRegenerate = true}
+              class="rounded border border-[#313244] px-3 py-1.5 text-xs text-[#cdd6f4] hover:bg-[#313244] transition-colors"
+            >
+              Regenerate Token
+            </button>
+          {:else}
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-[#f38ba8]">This will invalidate the current token.</span>
+              <button
+                onclick={handleRegenerateToken}
+                disabled={generatingToken}
+                class="rounded bg-[#f38ba8] px-3 py-1.5 text-xs font-medium text-[#1e1e2e] hover:bg-[#eba0ac] disabled:opacity-50"
+              >
+                Confirm
+              </button>
+              <button
+                onclick={() => confirmRegenerate = false}
+                class="rounded border border-[#313244] px-3 py-1.5 text-xs text-[#cdd6f4] hover:bg-[#313244]"
+              >
+                Cancel
+              </button>
+            </div>
+          {/if}
+        {/if}
       </div>
     </div>
   {/if}
