@@ -8,6 +8,13 @@
       "when": 1772435347749,
       "tag": "0000_powerful_corsair",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1774517791766,
+      "tag": "0001_add_plan_and_api_tokens",
+      "breakpoints": true
     }
   ]
 }
