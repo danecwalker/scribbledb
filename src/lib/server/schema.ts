@@ -71,4 +71,6 @@ export const apiTokens = pgTable('api_tokens', {
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }).unique(),
   tokenHash: text('token_hash').notNull(),
   createdAt: timestamp('created_at').notNull().defaultNow(),
-});
+}, (table) => [
+  index('api_tokens_token_hash_idx').on(table.tokenHash),
+]);

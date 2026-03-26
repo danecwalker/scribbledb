@@ -41,6 +41,10 @@ export const POST: RequestHandler = async ({ request }) => {
     return json({ error: 'source is required' }, { status: 400 });
   }
 
+  if (body.source.length > 500_000) {
+    return json({ error: 'source exceeds maximum size (500KB)' }, { status: 413 });
+  }
+
   // 4. Update existing project
   if (body.projectId) {
     const [existing] = await db
